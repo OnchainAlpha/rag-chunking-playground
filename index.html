@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Split a document into overlapping word windows, then rank them by how many distinct query terms each contains."
+    />
+    <title>RAG chunking playground | Wirebrain</title>
+    <link rel="stylesheet" href="demo.css" />
+    <script src="model.js"></script>
+    <link rel="canonical" href="https://onchainalpha.github.io/rag-chunking-playground/" />
+    <style>
+      body {
+        --accent: #bbacff;
+      }
+      .controls {
+        flex-wrap: wrap;
+        gap: 14px;
+      }
+      button,
+      input[type="number"],
+      select {
+        font: inherit;
+        padding: 8px 13px;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--accent);
+      }
+      input[type="number"],
+      select {
+        height: 42px;
+        background: var(--bg);
+        color: inherit;
+        min-width: 0;
+        max-width: 100%;
+      }
+      input[type="number"] {
+        width: 118px;
+        cursor: text;
+      }
+      input[type="range"] {
+        width: 140px;
+      }
+      label {
+        font-size: 15px;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      textarea {
+        resize: vertical;
+        font: 15px/1.5 var(--mono);
+        padding: 12px;
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--bg);
+        color: inherit;
+        overflow-wrap: anywhere;
+        display: block;
+        margin: 10px 0;
+      }
+      .field {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 9px 0;
+        gap: 6px;
+      }
+      .step {
+        border-top: 1px solid var(--line);
+        padding: 12px 0;
+        overflow-wrap: anywhere;
+      }
+      .step p {
+        font-size: 15px;
+      }
+      .tag {
+        overflow-wrap: anywhere;
+      }
+      article h2 {
+        margin-bottom: 15px;
+      }
+      output {
+        font-size: 16px;
+      }
+      pre {
+        font: 15px/1.5 var(--mono);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        margin: 10px 0;
+      }
+      .bar {
+        margin: 12px 0;
+      }
+      #result,
+      strong,
+      p {
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 500px) {
+        .controls label {
+          width: 100%;
+          justify-content: space-between;
+        }
+        .field {
+          flex-wrap: wrap;
+        }
+        .row {
+          flex-wrap: wrap;
+        }
+        select {
+          font-size: 14px;
+        }
+      }
+    </style>
+  </head>
+  <body class="ai">
+    <main>
+      <header>
+        <a class="brand" href="https://wirebrain.onchainbureau.com/">
+          <svg
+            aria-hidden="true"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 16 16"
+            width="32"
+            height="32"
+          >
+            <rect width="16" height="16" fill="#07090B" />
+            <path
+              fill="#F3F2ED"
+              d="M8,2L10.25,2C11.955,2 13,3.045 13,4.75L13,6.25L11.75,7.5L14,9L14,11.25C14,12.955 12.955,14 11.25,14L8,14ZM4.75,2L6,2L6,14L4.75,14C3.045,14 2,12.955 2,11.25L2,4.75C2,3.045 3.045,2 4.75,2Z"
+            />
+          </svg>
+          Wirebrain <span>by Onchain Bureau</span>
+        </a>
+        <span class="tag">AI tools / Demo</span>
+      </header>
+      <h1>Which passage <em>has the answer?</em></h1>
+      <p class="lead">
+        Split a document into overlapping word windows, then rank them by how many distinct query
+        terms each contains.
+      </p>
+      <noscript>Turn on JavaScript to try the example.</noscript>
+      <div class="controls">
+        <label
+          >Chunk size <input type="range" min="5" max="40" id="size" value="16" /><output
+            id="width"
+            for="size"
+          ></output
+        ></label>
+        <label
+          >Overlap <input type="range" min="0" max="15" value="4" id="overlap" /><output
+            for="overlap"
+            id="repeat"
+          ></output></label
+        ><button id="reset">Reset</button>
+      </div>
+      <div class="grid">
+        <article>
+          <h2>Source document</h2>
+          <textarea id="doc" aria-label="Source document" rows="8" maxlength="8000"></textarea
+          ><label for="query">Search query</label
+          ><textarea rows="1" id="query" maxlength="120"></textarea>
+        </article>
+        <article>
+          <h2>Top passages</h2>
+          <div id="hits"></div>
+        </article>
+      </div>
+      <p id="result" class="result" role="status"></p>
+      <p class="note">
+        This retrieval-augmented generation demo counts words and matches keywords locally. It uses
+        no embedding model or API. Punctuation inside a word can split it into multiple search
+        terms.
+      </p>
+    </main>
+    <footer>
+      <p>
+        Want the rest of the code?
+        <a href="mailto:info@onchainbureau.com?subject=GitHub%20%2F%20rag-chunking-playground"
+          >Email Onchain Bureau</a
+        >
+        or ask about joining <a href="https://t.me/web3bdhub">Web3 BD Hub</a> by referral.
+      </p>
+      <a href="https://wirebrain.onchainbureau.com/">Explore Wirebrain ↗</a>
+    </footer>
+    <script>
+      const get = (id) => document.getElementById(id);
+      function draw() {
+        const size = +get("size").value;
+        get("overlap").max = size - 1;
+        const overlap = +get("overlap").value;
+        get("width").value = size;
+        get("repeat").value = overlap;
+        const r = retrieve(get("doc").value, get("query").value, size, overlap);
+        get("hits").replaceChildren();
+        for (const h of r.chunks.slice(0, 3)) {
+          const line = document.createElement("section");
+          line.className = "step";
+          const tag = document.createElement("span");
+          tag.className = "tag";
+          tag.textContent =
+            "Words " + h.start + "–" + h.end + " · " + h.score + "/" + r.queryTerms + " terms";
+          const content = document.createElement("p");
+          content.textContent = h.content;
+          line.append(tag, content);
+          get("hits").append(line);
+        }
+        get("result").textContent =
+          r.words === 0
+            ? "Add a document to start."
+            : r.chunks.length +
+              " chunks · " +
+              r.processed +
+              " words processed · " +
+              (r.processed - r.words) +
+              " repeated by overlap. " +
+              (!r.queryTerms
+                ? "Enter a query to rank passages."
+                : !r.chunks[0].score
+                  ? "No matching keywords."
+                  : "Best match starts at word " + r.chunks[0].start + ".");
+      }
+      document.oninput = draw;
+      get("reset").onclick = () => {
+        get("doc").value = sampleDocument;
+        get("query").value = "workshop recording";
+        get("size").value = 16;
+        get("overlap").max = 15;
+        get("overlap").value = 4;
+        draw();
+      };
+      get("reset").click();
+    </script>
+  </body>
+</html>
